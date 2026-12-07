@@ -1,3 +1,4 @@
+import importlib.metadata
 import os
 from typing import Dict, Iterator, List, Literal, Optional
 
@@ -70,6 +71,8 @@ class VoyageEmbedding(EmbeddingBase):
         # to api.voyageai.com, so no base URL is configured here.
         api_key = self.config.api_key or os.getenv("VOYAGE_API_KEY")
         self.client = Client(api_key=api_key)
+        # Identify Mem0 as a wrapper around the SDK (X-Voyage-Wrapper header on every request).
+        self.client.append_client_metadata("mem0ai", importlib.metadata.version("mem0ai"))
 
     @staticmethod
     def _input_type(memory_action: Optional[str]) -> str:

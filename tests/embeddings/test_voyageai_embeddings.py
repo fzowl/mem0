@@ -195,3 +195,37 @@ def test_api_key_comes_from_config_or_environment(monkeypatch):
 def test_provider_is_registered_in_config_and_factory(mock_client):
     assert EmbedderConfig(provider="voyageai", config={}).provider == "voyageai"
     assert isinstance(EmbedderFactory.create("voyageai", {"model": "voyage-4"}, None), VoyageEmbedding)
+
+
+@pytest.mark.parametrize("model", ["voyage-4", "voyage-context-4"])
+def test_requests_carry_voyage_headers_on_the_wire(monkeypatch, model):
+    # Real SDK client, only the HTTP layer is replaced: the headers the SDK sends must identify Mem0 as a
+    # wrapper, and X-Voyage-Model must equal the model of the request body.
+    import importlib.metadata
+    import json
+
+    import requests
+
+    sent = {}
+
+    def fake_request(self, method, url, **kwargs):
+        sent["headers"] = dict(kwargs["headers"])
+        body = json.loads(kwargs["data"])
+        sent["body"] = body
+        item = {"embedding": [0.1, 0.2], "index": 0}
+        data = [{"object": "list", "data": [item], "index": 0}] if "inputs" in body else [item]
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "application/json"
+        response._content = json.dumps(
+            {"object": "list", "data": data, "model": model, "usage": {"total_tokens": 1}}
+        ).encode()
+        return response
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+
+    VoyageEmbedding(BaseEmbedderConfig(model=model, api_key="pa-test-key")).embed("hello")
+
+    assert sent["headers"]["X-Voyage-Wrapper"] == f"mem0ai/{importlib.metadata.version('mem0ai')}"
+    assert sent["headers"]["X-Voyage-Model"] == sent["body"]["model"] == model
+    assert sent["headers"]["User-Agent"].startswith("voyageai-python/")
